@@ -496,6 +496,11 @@ header .lang{--n:5}
 .js .features .feature:nth-child(5).in .door-i .l{animation:diSlide 1.2s cubic-bezier(.65,0,.25,1) .8s backwards}
 .js .features .feature:nth-child(6).in .door-i .l{transform-origin:0px 30px;animation:diFold 1.2s cubic-bezier(.65,0,.25,1) .8s backwards}
 }
+.keys{position:relative;margin-top:clamp(56px,8vw,104px);height:clamp(380px,56vw,600px);margin-bottom:-56px;cursor:grab;-webkit-user-select:none;user-select:none}
+.keys canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;opacity:0;transition:opacity 1.4s cubic-bezier(.16,1,.3,1)}
+.keys.ready canvas{opacity:1}
+.keys.dragging{cursor:grabbing}
+.keys.fail{display:none}
 </style>
 </head>
 <body>
@@ -678,6 +683,8 @@ header .lang{--n:5}
     <button class="btn" type="submit">Odoslať záujem</button>
     <p id="ok" role="status"></p>
   </form></div></div>
+
+  <div class="keys" id="keys" role="img" aria-label="Interaktívny 3D model: voľne sa vznášajúci kľúč od bytu, kľúč od schránky, prístupový čip a kovová kľúčenka s logom formeur na malom keyringu"><canvas></canvas></div>
 </div></section>
 </main>
 
@@ -688,6 +695,486 @@ header .lang{--n:5}
   <span>Kurátorované bývanie, Bratislava</span>
 </div></footer>
 
+<script>
+(function(){
+  'use strict';
+  var host=document.getElementById('keys');if(!host)return;
+  var cv=host.querySelector('canvas');if(!cv)return;
+  var reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var started=false;
+
+  function fail(e){host.classList.add('fail');try{console.warn('formeur 3D:',e)}catch(_){}}
+
+  /* three.js sa načíta až keď sa sekcia blíži k oknu; skúša viac CDN */
+  function load(){
+    var urls=[
+      'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+      'https://unpkg.com/three@0.160.0/build/three.module.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.js'
+    ],i=0;
+    return new Promise(function(res,rej){
+      (function next(){
+        if(i>=urls.length)return rej(new Error('three.js sa nepodarilo načítať'));
+        var u=urls[i++];
+        import(u).then(res,next);
+      })();
+    });
+  }
+  function start(){
+    if(started)return;started=true;
+    load().then(function(T){try{build(T)}catch(e){fail(e)}},fail);
+  }
+  if(!('IntersectionObserver' in window)){start()}
+  else{
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){start();io.disconnect()}})},{rootMargin:'700px 0px'});
+    io.observe(host);
+  }
+
+  /* vyhladené normály s hranou (crease) – ExtrudeGeometry je neindexovaná a bez toho by bola fazetovaná */
+  function creaseNormals(THREE,g,deg){
+    var p=g.attributes.position.array,n=p.length/9,cosT=Math.cos(deg*Math.PI/180);
+    var fn=new Float32Array(n*3),fa=new Float32Array(n),buckets=new Map(),t,v,k,b;
+    function key(i){return Math.round(p[i*3]*2000)+'_'+Math.round(p[i*3+1]*2000)+'_'+Math.round(p[i*3+2]*2000)}
+    for(t=0;t<n;t++){
+      var i=t*9,ax=p[i+3]-p[i],ay=p[i+4]-p[i+1],az=p[i+5]-p[i+2],bx=p[i+6]-p[i],by=p[i+7]-p[i+1],bz=p[i+8]-p[i+2];
+      var nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,l=Math.sqrt(nx*nx+ny*ny+nz*nz);
+      fa[t]=l;if(l>1e-12){fn[t*3]=nx/l;fn[t*3+1]=ny/l;fn[t*3+2]=nz/l}
+      for(v=0;v<3;v++){k=key(t*3+v);b=buckets.get(k);if(!b){b=[];buckets.set(k,b)}b.push(t)}
+    }
+    var out=new Float32Array(n*9);
+    for(t=0;t<n;t++){
+      var own=fa[t]<1e-12;
+      for(v=0;v<3;v++){
+        b=buckets.get(key(t*3+v));var sx=0,sy=0,sz=0;
+        for(var j=0;j<b.length;j++){
+          var u=b[j];if(fa[u]<1e-12)continue;
+          var d=fn[t*3]*fn[u*3]+fn[t*3+1]*fn[u*3+1]+fn[t*3+2]*fn[u*3+2];
+          if(own||d>=cosT){sx+=fn[u*3]*fa[u];sy+=fn[u*3+1]*fa[u];sz+=fn[u*3+2]*fa[u]}
+        }
+        var ll=Math.sqrt(sx*sx+sy*sy+sz*sz)||1,o=(t*3+v)*3;
+        out[o]=sx/ll;out[o+1]=sy/ll;out[o+2]=sz/ll;
+      }
+    }
+    g.setAttribute('normal',new THREE.BufferAttribute(out,3));
+  }
+
+  function build(THREE){
+    var W=host.clientWidth||800,H=host.clientHeight||600;
+    var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,powerPreference:'high-performance'});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+    renderer.setSize(W,H,false);
+    renderer.setClearColor(0x000000,0);
+    renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.0;
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    cv.addEventListener('webglcontextlost',function(e){e.preventDefault();fail('webgl context lost')});
+
+    var scene=new THREE.Scene();
+
+    /* ---------- prostredie: štúdiové softboxy (odrazy v kove) ---------- */
+    var envScene=new THREE.Scene();
+    var gc=document.createElement('canvas');gc.width=8;gc.height=256;
+    var gx=gc.getContext('2d'),gr=gx.createLinearGradient(0,0,0,256);
+    gr.addColorStop(0,'#cfd8de');gr.addColorStop(.46,'#76848c');gr.addColorStop(.5,'#3c474e');gr.addColorStop(1,'#10161a');
+    gx.fillStyle=gr;gx.fillRect(0,0,8,256);
+    var gt=new THREE.CanvasTexture(gc);gt.colorSpace=THREE.SRGBColorSpace;
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(60,48,24),new THREE.MeshBasicMaterial({map:gt,side:THREE.BackSide})));
+    function panel(w,h,d,x,y,z,r,g,b){
+      var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:new THREE.Color(r,g,b)}));
+      m.position.set(x,y,z);envScene.add(m);
+    }
+    panel(18,.4,12, 0,16,2,   5.0,5.0,5.0);          /* veľký horný softbox */
+    panel(.4,12,8, -16,4,9,   7.0,6.6,6.0);          /* teplé hlavné svetlo zľava */
+    panel(.4,16,2.4, 16,3,-2, 6.0,6.6,7.4);          /* chladný pásik sprava */
+    panel(14,.4,2.4, 0,8,-16, 9.0,9.0,9.0);          /* kontra zozadu */
+    panel(6,.4,6, 0,-9,12,    1.1,1.3,2.6);          /* jemný modrý odraz zdola (akcent formeur) */
+    panel(.4,8,5, 15,-2,12,   2.2,2.2,2.2);
+    var pm=new THREE.PMREMGenerator(renderer);
+    scene.environment=pm.fromScene(envScene,0.02).texture;
+    pm.dispose();
+
+    /* ---------- svetlo s tieňmi ---------- */
+    var key=new THREE.DirectionalLight(0xffffff,1.5);
+    key.position.set(7,12,10);key.castShadow=true;
+    key.shadow.mapSize.set(2048,2048);
+    var sc=key.shadow.camera;sc.left=-10;sc.right=10;sc.top=10;sc.bottom=-10;sc.near=1;sc.far=50;
+    key.shadow.bias=-0.0004;key.shadow.normalBias=0.03;key.shadow.radius=3;
+    scene.add(key);
+
+    /* ---------- materiály ---------- */
+    var sc2=document.createElement('canvas');sc2.width=sc2.height=256;
+    var sg=sc2.getContext('2d');sg.fillStyle='#c4c4c4';sg.fillRect(0,0,256,256);
+    for(var q=0;q<1100;q++){var vv=120+Math.floor(Math.random()*135);sg.fillStyle='rgba('+vv+','+vv+','+vv+',.38)';sg.fillRect(Math.random()*256,0,1+Math.random()*1.6,256)}
+    var brush=new THREE.CanvasTexture(sc2);brush.wrapS=brush.wrapT=THREE.RepeatWrapping;
+    var maxA=renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():1;brush.anisotropy=Math.min(8,maxA);
+
+    var M={
+      steel:new THREE.MeshPhysicalMaterial({color:0xe3e7ea,metalness:1,roughness:.12,envMapIntensity:1.25}),
+      titan:new THREE.MeshPhysicalMaterial({color:0xa4a8ac,metalness:1,roughness:.62,roughnessMap:brush,envMapIntensity:1.1}),
+      nickel:new THREE.MeshPhysicalMaterial({color:0xdfe3e6,metalness:1,roughness:.36,roughnessMap:brush,envMapIntensity:1.2}),
+      plateM:new THREE.MeshPhysicalMaterial({color:0x8d9297,metalness:1,roughness:.6,roughnessMap:brush,envMapIntensity:1.05}),
+      dark:new THREE.MeshPhysicalMaterial({color:0x3f464c,metalness:1,roughness:.5,envMapIntensity:.9}),
+      abs:new THREE.MeshPhysicalMaterial({color:0x101112,metalness:0,roughness:.5,clearcoat:.3,clearcoatRoughness:.35,envMapIntensity:1})
+    };
+
+    /* ---------- geometria ---------- */
+    function addHoles(s,holes){(holes||[]).forEach(function(h){var p=new THREE.Path();p.absarc(h[0],h[1],h[2],0,Math.PI*2,true);s.holes.push(p)})}
+    function rrect(w,h,r,holes){
+      var s=new THREE.Shape();
+      s.moveTo(r,0);s.lineTo(w-r,0);s.absarc(w-r,r,r,-Math.PI/2,0,false);
+      s.lineTo(w,h-r);s.absarc(w-r,h-r,r,0,Math.PI/2,false);
+      s.lineTo(r,h);s.absarc(r,h-r,r,Math.PI/2,Math.PI,false);
+      s.lineTo(0,r);s.absarc(r,r,r,Math.PI,Math.PI*1.5,false);
+      addHoles(s,holes);return s;
+    }
+    function roundedPoly(pts,r,t){
+      var n=pts.length;
+      for(var i=0;i<n;i++){
+        var p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];
+        var ax=a[0]-p[0],ay=a[1]-p[1],bx=b[0]-p[0],by=b[1]-p[1],la=Math.sqrt(ax*ax+ay*ay),lb=Math.sqrt(bx*bx+by*by);
+        var rr=Math.min(r,la/2,lb/2),sx=p[0]+ax/la*rr,sy=p[1]+ay/la*rr,ex=p[0]+bx/lb*rr,ey=p[1]+by/lb*rr;
+        if(i===0)t.moveTo(sx,sy);else t.lineTo(sx,sy);
+        t.quadraticCurveTo(p[0],p[1],ex,ey);
+      }
+      t.closePath();return t;
+    }
+    function slot(x1,x2,y,r){
+      var p=new THREE.Path();
+      p.moveTo(x1,y+r);p.lineTo(x2,y+r);p.absarc(x2,y,r,Math.PI/2,-Math.PI/2,true);
+      p.lineTo(x1,y-r);p.absarc(x1,y,r,-Math.PI/2,Math.PI/2,true);return p;
+    }
+    /* odstráni takmer-duplicitné body obrysu (inak skosenie vytvorí v rohu malý hrot) */
+    function cleanShape(sh){
+      var ex=sh.extractPoints(36);
+      function dd(a){
+        var out=[];
+        a.forEach(function(p){var l=out[out.length-1];if(!l||Math.sqrt((p.x-l.x)*(p.x-l.x)+(p.y-l.y)*(p.y-l.y))>1e-3)out.push(p)});
+        var f=out[0],l=out[out.length-1];
+        while(out.length>2&&Math.sqrt((f.x-l.x)*(f.x-l.x)+(f.y-l.y)*(f.y-l.y))<=1e-3){out.pop();l=out[out.length-1]}
+        return out;
+      }
+      var s2=new THREE.Shape(dd(ex.shape));
+      s2.holes=ex.holes.map(function(h){return new THREE.Path(dd(h))});
+      return s2;
+    }
+    function ext(shape,depth,bt,bs,seg){
+      shape=cleanShape(shape);
+      var g=new THREE.ExtrudeGeometry(shape,{depth:depth,bevelEnabled:true,bevelThickness:bt,bevelSize:bs,bevelOffset:0,bevelSegments:seg||5,curveSegments:36});
+      g.translate(0,0,-depth/2);
+      creaseNormals(THREE,g,38);
+      return g;
+    }
+    function mesh(g,m,noShadow){var o=new THREE.Mesh(g,m);o.castShadow=!noShadow;o.receiveShadow=true;return o}
+
+    /* plochá dekoratívna textúra (reliéf textu cez bump) – oblasť [0,w]x[0,h] cm */
+    function relief(w,h,ppc,draw){
+      var c=document.createElement('canvas');c.width=Math.round(w*ppc);c.height=Math.round(h*ppc);
+      var x=c.getContext('2d');x.fillStyle='#808080';x.fillRect(0,0,c.width,c.height);
+      x.fillStyle='#fff';x.strokeStyle='#fff';x.textAlign='center';x.textBaseline='middle';
+      x.translate(0,c.height);x.scale(ppc,-ppc);
+      draw(x,ppc);
+      var c2=document.createElement('canvas');c2.width=c.width;c2.height=c.height;
+      var x2=c2.getContext('2d');try{x2.filter='blur('+(ppc*.012).toFixed(2)+'px)'}catch(_){}
+      x2.drawImage(c,0,0);
+      var t=new THREE.CanvasTexture(c2);t.repeat.set(1/w,1/h);t.anisotropy=4;return t;
+    }
+    function txt(x,ppc,s,cx,cy,size,rot,weight,spacing){
+      x.save();x.translate(cx,cy);x.scale(1/ppc,-1/ppc);x.rotate(rot||0);
+      x.font=(weight||700)+' '+(size*ppc)+'px "Arial Narrow",Arial,Helvetica,sans-serif';
+      try{x.letterSpacing=((spacing||0)*ppc)+'px'}catch(_){}
+      x.fillText(s,0,0);x.restore();
+    }
+    function decal(shape,mat,tex,z){
+      var m=mat.clone();m.bumpMap=tex;m.bumpScale=.022;m.polygonOffset=true;m.polygonOffsetFactor=-3;m.polygonOffsetUnits=-3;
+      var o=new THREE.Mesh(new THREE.ShapeGeometry(shape,24),m);o.position.z=z;o.receiveShadow=true;return o;
+    }
+
+    /* titánový oválny článok (quick-link z videa): plochý pás, obdĺžnikový prierez s jemne zaoblenými hranami */
+    var LI=2.6,LW=1.0,LT=.13,LA=.42;           /* vnútorná dĺžka, vnútorná šírka, hrúbka pásu, šírka pásu */
+    function linkGeo(){
+      var rc=(LW+LT)/2,s=(LI-LW)/2,N=44,pts=[],i;
+      for(i=0;i<N;i++){var a=-Math.PI/2+Math.PI*i/N;pts.push([s+rc*Math.cos(a),rc*Math.sin(a),Math.cos(a),Math.sin(a)])}
+      for(i=0;i<N/2;i++){pts.push([s-(2*s)*(i/(N/2)),rc,0,1])}
+      for(i=0;i<N;i++){var b=Math.PI/2+Math.PI*i/N;pts.push([-s+rc*Math.cos(b),rc*Math.sin(b),Math.cos(b),Math.sin(b)])}
+      for(i=0;i<N/2;i++){pts.push([-s+(2*s)*(i/(N/2)),-rc,0,-1])}
+      var P=pts.length,Q=28,pos=[],uv=[],idx=[],j;
+      for(i=0;i<P;i++){
+        for(j=0;j<Q;j++){
+          var f=j/Q*Math.PI*2,cf=Math.cos(f),sf=Math.sin(f);
+          var rho=LT/2*(cf<0?-1:1)*Math.pow(Math.abs(cf),2/5),zeta=LA/2*(sf<0?-1:1)*Math.pow(Math.abs(sf),2/5);
+          pos.push(pts[i][0]+pts[i][2]*rho,pts[i][1]+pts[i][3]*rho,zeta);
+          uv.push(j/Q*1.3,i/P*9);
+        }
+      }
+      for(i=0;i<P;i++){for(j=0;j<Q;j++){
+        var a1=i*Q+j,a2=i*Q+(j+1)%Q,b1=((i+1)%P)*Q+j,b2=((i+1)%P)*Q+(j+1)%Q;
+        idx.push(a1,b1,a2,a2,b1,b2);
+      }}
+      var g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+      g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+      g.setIndex(idx);g.computeVertexNormals();return g;
+    }
+    var LINKGEO=linkGeo();
+    function link(){
+      var g=new THREE.Group();g.add(mesh(LINKGEO,M.titan));
+      var rc=(LW+LT)/2;
+      [-.7,.7].forEach(function(x){var sl=mesh(new THREE.BoxGeometry(.02,LT*1.1,LA*1.04),M.dark,true);sl.position.set(x,rc,0);g.add(sl)});
+      return g;
+    }
+
+    function rectShape(x0,y0,x1,y1){var r=new THREE.Shape();r.moveTo(x0,y0);r.lineTo(x1,y0);r.lineTo(x1,y1);r.lineTo(x0,y1);return r}
+    function polyShape(pts,r,holes){var s=roundedPoly(pts,r,new THREE.Shape());addHoles(s,holes);return s}
+
+    /* kľúč od bytu – čierna hlava RESIST; čepeľ s dvoma dlhými štrbinami a radom jamiek (podľa fotky) */
+    function aptKey(){
+      var g=new THREE.Group(),holes=[[2.75,1.45,.38],[3.02,2.5,.2]];
+      g.add(mesh(ext(rrect(3.4,2.9,.45,holes),.42,.12,.12,6),M.abs));
+      var bl=polyShape([[.35,.8],[-4.6,.8],[-4.6,1.74],[-4.22,2.1],[.35,2.1]],.05,[]);
+      /* dve zúžené štrbiny (špicaté smerom k hlave) a rad jamiek pri hrote – podľa fotky */
+      function taper(x0,x1,yc,h){
+        var p=new THREE.Path(),xm=x0+(x1-x0)*.5;
+        p.moveTo(x0+.05,yc-h);p.lineTo(xm,yc-h);p.lineTo(x1,yc);p.lineTo(xm,yc+h);p.lineTo(x0+.05,yc+h);
+        p.quadraticCurveTo(x0-.02,yc+h,x0-.02,yc);p.quadraticCurveTo(x0-.02,yc-h,x0+.05,yc-h);return p;
+      }
+      bl.holes.push(taper(-4.3,-.55,1.9,.125));
+      bl.holes.push(taper(-2.35,-.55,1.5,.07));
+      [-4.28,-3.98,-3.7,-3.4,-3.12,-2.9,-2.68,-2.5].forEach(function(x,i){
+        var p=new THREE.Path();p.absarc(x,1.5+(i%2?.015:-.012),.052+(i%3)*.012,0,Math.PI*2,true);bl.holes.push(p);
+      });
+      g.add(mesh(ext(bl,.2,.03,.03,4),M.nickel));
+      var tex=relief(3.4,2.9,150,function(x,p){
+        txt(x,p,'RESIST',1.0,1.3,.58,-Math.PI/2,800,.05);
+        x.lineWidth=.045;x.beginPath();x.arc(1.0,2.45,.22,0,Math.PI*2);x.stroke();
+        txt(x,p,'R',1.0,2.45,.28,0,800,0);
+      });
+      g.add(decal(rectShape(.25,.3,2.25,2.6),M.abs,tex,.332));
+      return {g:g,hx:2.75,hy:1.45,ang:Math.PI};
+    }
+    /* kľúč od schránky – Euro Locks 888: lichobežníková hlava s lištou, dve drážky, pílkové zúbky */
+    function mailKey(){
+      var g=new THREE.Group(),hp=[[.5,0],[2.0,0],[2.4,2.6],[0,2.6]];
+      var hs=function(){return polyShape(hp,.28,[[.98,2.05,.31]])};
+      g.add(mesh(ext(hs(),.08,.03,.03,4),M.nickel));
+      /* profil čepele odmeraný z fotky: stupňovité výrezy po oboch stranách, zaoblený hrot */
+      var X0=.62,P=[[0,-.2],[0,.83],[.19,.92],[.19,1.27],[.09,1.52],[.1,1.8],[.1,2.18],[.2,2.28],[.36,2.72],[.62,2.98],[.9,2.72],[.95,2.28],[1.04,2.2],[1.04,1.92],[.87,1.76],[.87,1.25],[1.02,.97],[1.1,.88],[1.1,-.2]];
+      var bl=polyShape(P.map(function(q){return [X0+q[0],-q[1]]}),.05,[]);
+      g.add(mesh(ext(bl,.1,.03,.03,4),M.nickel));
+      [[.9,.08,2.0],[1.33,.1,2.0]].forEach(function(v){var gv=mesh(new THREE.BoxGeometry(v[1],v[2],.166),M.dark,true);gv.position.set(v[0],-1.3,0);g.add(gv)});
+      var tex=relief(2.4,2.6,200,function(x,p){
+        x.lineWidth=.035;x.beginPath();x.rect(.42,.32,1.56,1.28);x.stroke();
+        txt(x,p,'EURO',1.2,1.35,.34,0,800,.03);txt(x,p,'LOCKS',1.2,.97,.34,0,800,.03);txt(x,p,'888',1.2,.57,.32,0,800,.05);
+      });
+      g.add(decal(rectShape(.3,.2,2.1,1.7),M.nickel,tex,.072));
+      return {g:g,hx:.98,hy:2.05,ang:-Math.PI/2};
+    }
+    /* čierny prístupový čip – zaoblený štvorec postavený na roh, trojuholníkový otvor v hornom rohu, strecha, panel iD */
+    function chip(){
+      var g=new THREE.Group(),D=2.8,c=2.8;
+      var dia=[[c,c+D],[c+D,c],[c,c-D],[c-D,c]];
+      var body=function(){
+        var s=roundedPoly(dia,.4,new THREE.Shape()),h=new THREE.Path();
+        roundedPoly([[2.2,4.45],[3.4,4.62],[2.75,5.15]],.1,h);s.holes.push(h);return s;
+      };
+      g.add(mesh(ext(body(),.3,.12,.12,7),M.abs));
+      var lo=[[1.26,4.06],[4.06,4.34],[c+D-.05,c],[c,.12],[.05+.0,c]];
+      var stepS=function(){return roundedPoly([[1.3,4.0],[4.02,4.27],[5.45,c],[c,.15],[.15,c]],.3,new THREE.Shape())};
+      [1,-1].forEach(function(sg){var m=mesh(ext(stepS(),.05,.02,.02,3),M.abs);m.position.z=sg*.285;g.add(m)});
+      var tex=relief(5.6,5.6,110,function(x,p){
+        x.save();x.translate(3.35,2.05);x.rotate(Math.PI/4);
+        x.lineWidth=.05;x.beginPath();
+        var X=-.95,Y=-.95,Wd=1.9,Hd=1.9,r=.2;
+        x.moveTo(X+r,Y);x.arcTo(X+Wd,Y,X+Wd,Y+Hd,r);x.arcTo(X+Wd,Y+Hd,X,Y+Hd,r);x.arcTo(X,Y+Hd,X,Y,r);x.arcTo(X,Y,X+Wd,Y,r);x.closePath();x.stroke();
+        txt(x,p,'iD',-.18,-.3,.8,0,800,.02);
+        x.lineWidth=.06;x.beginPath();x.arc(.45,.45,.3,0,Math.PI*2);x.stroke();
+        x.beginPath();x.moveTo(.45,.27);x.lineTo(.45,.63);x.moveTo(.27,.45);x.lineTo(.63,.45);x.stroke();
+        x.restore();
+      });
+      g.add(decal(roundedPoly([[1.3,4.0],[4.02,4.27],[5.45,c],[c,.15],[.15,c]].map(function(q){return [c+(q[0]-c)*.93,c+(q[1]-c)*.93]}),.3,new THREE.Shape()),M.abs,tex,.3325));
+      return {g:g,hx:2.78,hy:4.75,ang:-Math.PI/2};
+    }
+
+    /* kovová kľúčenka – celé logo vrátane taglinu, vypuklý reliéf na brúsenej platni */
+    var PW=9.0,PH=1.5;
+    function tagPlate(){
+      var g=new THREE.Group();
+      g.add(mesh(ext(rrect(PW,PH,.3,[[.55,.75,.33]]),.12,.05,.05,6),M.plateM));
+      var pw=PW-1.0-.3,ph=.86,cx=1.0+pw/2,cy=PH/2;
+      lockup(pw,ph,function(tx){
+        if(!tx)return;
+        function face(sgn){
+          var m=new THREE.MeshPhysicalMaterial({color:0xffffff,map:tx.map,metalness:1,roughness:1,roughnessMap:tx.rough,bumpMap:tx.height,bumpScale:.022,displacementMap:tx.height,displacementScale:.022,alphaMap:tx.height,alphaTest:.5,alphaToCoverage:true,envMapIntensity:1.15});
+          var p=new THREE.Mesh(new THREE.PlaneGeometry(pw,ph,Math.round(pw*90),Math.round(ph*90)),m);
+          p.position.set(cx,cy,sgn*.1102);if(sgn<0)p.rotation.y=Math.PI;g.add(p);
+        }
+        face(1);face(-1);
+      });
+      return {g:g,hx:.55,hy:.75,ang:0};
+    }
+    var TG='.tg{fill:none;stroke:#000;stroke-width:22;stroke-linejoin:miter}';
+    function lockup(pw,ph,done){
+      try{
+        var sym=document.getElementById('fm-logo'),foot=document.querySelector('footer .logo svg');
+        if(!sym||!foot){done(null);return}
+        var ser=new XMLSerializer(),inner='';
+        for(var c=foot.firstChild;c;c=c.nextSibling)inner+=ser.serializeToString(c);
+        var Cw=4096,Ch=Math.round(Cw*ph/pw);
+        var svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1930 180" width="'+Cw+'" height="'+Ch+'" preserveAspectRatio="xMidYMid meet" style="color:#000"><style>.mark{fill:#000}.wm{fill:none;stroke:#000;stroke-width:25;stroke-linejoin:miter}'+TG+'</style>'+ser.serializeToString(sym.parentNode)+inner+'</svg>';
+        var img=new Image();
+        img.onload=function(){
+          try{
+            var cv1=document.createElement('canvas');cv1.width=Cw;cv1.height=Ch;
+            var c1=cv1.getContext('2d');c1.drawImage(img,0,0,Cw,Ch);
+            var al=c1.getImageData(0,0,Cw,Ch).data;
+            var cb=document.createElement('canvas');cb.width=Cw;cb.height=Ch;
+            var xb=cb.getContext('2d');try{xb.filter='blur(2px)'}catch(_){}xb.drawImage(cv1,0,0);
+            var bl=xb.getImageData(0,0,Cw,Ch).data;
+            var cm=document.createElement('canvas'),cr=document.createElement('canvas'),ch=document.createElement('canvas');
+            cm.width=cr.width=ch.width=Cw;cm.height=cr.height=ch.height=Ch;
+            var im=cm.getContext('2d').createImageData(Cw,Ch),ir=cr.getContext('2d').createImageData(Cw,Ch),ih=ch.getContext('2d').createImageData(Cw,Ch);
+            var col=new Float32Array(Cw),x,y,k;for(x=0;x<Cw;x++)col[x]=.55+.45*Math.random();
+            for(y=0;y<Ch;y++)for(x=0;x<Cw;x++){
+              k=(y*Cw+x)*4;var a=al[k+3]/255,hh=bl[k+3];
+              var pr=150+70*col[x]*(.7+.3*((y*7+x)%5)/5),pc=92+34*col[x];
+              var rr=pr+(46-pr)*a,cc=pc+(238-pc)*a;
+              im.data[k]=im.data[k+1]=im.data[k+2]=cc;im.data[k+3]=255;
+              ir.data[k]=ir.data[k+1]=ir.data[k+2]=rr;ir.data[k+3]=255;
+              ih.data[k]=ih.data[k+1]=ih.data[k+2]=hh;ih.data[k+3]=255;
+            }
+            cm.getContext('2d').putImageData(im,0,0);cr.getContext('2d').putImageData(ir,0,0);ch.getContext('2d').putImageData(ih,0,0);
+            var tm=new THREE.CanvasTexture(cm);tm.colorSpace=THREE.SRGBColorSpace;tm.anisotropy=8;
+            var trr=new THREE.CanvasTexture(cr),th=new THREE.CanvasTexture(ch);trr.anisotropy=8;th.anisotropy=8;
+            done({map:tm,rough:trr,height:th});
+          }catch(e){done(null)}
+        };
+        img.onerror=function(){done(null)};
+        img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+      }catch(e){done(null)}
+    }
+
+    /* ---------- zostava: malý kruhový keyring + titánový článok pre každú vec; náhodné rozmiestnenie ---------- */
+    function rnd(a,b){return a+Math.random()*(b-a)}
+    function angDiff(a,b){return Math.abs((((a-b)%360)+540)%360-180)}
+    var rig=new THREE.Group(),RR=1.45,CL=.85+LI/2;
+    [.072,-.072].forEach(function(z){var t=mesh(new THREE.TorusGeometry(RR,.072,20,180),M.steel);t.position.z=z;rig.add(t)});
+    var builders=[tagPlate,chip,aptKey,mailKey],angs=[rnd(-10,10)],tries=0;
+    while(angs.length<4&&tries++<800){
+      var cand=rnd(0,360),okc=true;
+      angs.forEach(function(v){if(angDiff(cand,v)<62)okc=false});
+      if(okc)angs.push(cand);
+    }
+    while(angs.length<4)angs.push(angs.length*90+rnd(-10,10));
+    var items=builders.map(function(bf,i){
+      var it=bf(),piv=new THREE.Group(),lk=link(),holder=new THREE.Group(),G=new THREE.Group();
+      var psi=(Math.random()<.5?-1:1)*rnd(.2,.95),ph=rnd(0,6.28),sw=rnd(-.6,.6);
+      if(i===0){psi=rnd(-.12,.12);sw=0}   /* kľúčenka: logo sa číta prirodzene, vodorovne a nie hore nohami */
+      piv.rotation.z=angs[i]*Math.PI/180;
+      lk.position.x=CL;
+      holder.position.x=CL+LI/2+LT/2;
+      it.g.position.set(-it.hx,-it.hy,0);G.add(it.g);G.rotation.z=-it.ang+sw;holder.add(G);
+      piv.add(lk);piv.add(holder);rig.add(piv);
+      return {lk:lk,holder:holder,G:G,base:-it.ang+sw,psi:psi,ph:ph,
+        sw:0,swv:0,rl:0,rlv:0,w:rnd(5.2,7.6),w2:rnd(4.2,6.6),s1:Math.random()<.5?-1:1,s2:Math.random()<.5?-1:1,k1:rnd(.05,.085),k2:rnd(.05,.09)};
+    });
+
+    var yawG=new THREE.Group(),pitchG=new THREE.Group();
+    yawG.add(rig);pitchG.add(yawG);scene.add(pitchG);
+    rig.updateMatrixWorld(true);
+    var box=new THREE.Box3().setFromObject(rig),ctr=box.getCenter(new THREE.Vector3());
+    rig.position.sub(ctr);
+    var HW=(box.max.x-box.min.x)/2,HH=(box.max.y-box.min.y)/2,HZ=(box.max.z-box.min.z)/2,RXZ=Math.sqrt(HW*HW+HZ*HZ),BASEY=rig.position.y;
+    key.shadow.camera.left=-RXZ-2;key.shadow.camera.right=RXZ+2;key.shadow.camera.top=RXZ+2;key.shadow.camera.bottom=-RXZ-2;key.shadow.camera.far=RXZ*5;key.shadow.camera.updateProjectionMatrix();
+    key.position.set(.55*RXZ,.95*RXZ,.8*RXZ);
+
+    var camera=new THREE.PerspectiveCamera(26,W/H,.1,400);
+    function fit(){
+      var t=Math.tan(camera.fov*Math.PI/360);
+      camera.position.set(0,0,Math.max((HH*1.1+RXZ*.1)/t,RXZ*1.04/(t*camera.aspect)));
+      camera.lookAt(0,0,0);
+    }
+    fit();
+
+    /* ---------- ovládanie: ťahanie; po chvíli nečinnosti sa opäť točí samo ---------- */
+    var PITCH0=.14,IDLE=3000,AUTO=reduce?0:.34;
+    /* voľná rotácia (trackball): orientáciu drží kvaternión, ťahanie otáča okolo ľubovoľnej osi */
+    var Q=new THREE.Quaternion().setFromEuler(new THREE.Euler(PITCH0,-.12,0,'YXZ'));
+    var wv=new THREE.Vector3(),tmpQ=new THREE.Quaternion(),tmpV=new THREE.Vector3(),eul=new THREE.Euler(),Qt=new THREE.Quaternion();
+    var dragging=false,touch=false,lastI=-1e9,lx=0,ly=0,lt=0;
+    function clamp(v,a,b){return v<a?a:v>b?b:v}
+    function rot(rx,ry,rz){
+      var ang=Math.sqrt(rx*rx+ry*ry+rz*rz);if(ang<1e-9)return;
+      tmpV.set(rx/ang,ry/ang,rz/ang);tmpQ.setFromAxisAngle(tmpV,ang);Q.premultiply(tmpQ);Q.normalize();
+    }
+    cv.addEventListener('pointerdown',function(e){
+      dragging=true;touch=e.pointerType==='touch';
+      try{cv.setPointerCapture(e.pointerId)}catch(_){}
+      lx=e.clientX;ly=e.clientY;lt=performance.now();wv.set(0,0,0);lastI=lt;
+      host.classList.add('dragging','touched');
+    });
+    cv.addEventListener('pointermove',function(e){
+      if(!dragging)return;
+      var n=performance.now(),dx=e.clientX-lx,dy=e.clientY-ly,dt=Math.max(.008,(n-lt)/1000);
+      var kx=touch?0:dy*.0085,ky=dx*.0085;   /* na dotyku zostáva zvislé ťahanie na posúvanie stránky */
+      rot(kx,ky,0);
+      wv.x+=(clamp(kx/dt,-9,9)-wv.x)*.45;wv.y+=(clamp(ky/dt,-9,9)-wv.y)*.45;
+      lx=e.clientX;ly=e.clientY;lt=n;lastI=n;
+    });
+    function endDrag(){if(!dragging)return;dragging=false;lastI=performance.now();host.classList.remove('dragging')}
+    cv.addEventListener('pointerup',endDrag);
+    cv.addEventListener('pointercancel',endDrag);
+    cv.addEventListener('lostpointercapture',endDrag);
+
+    /* ---------- slučka ---------- */
+    var running=false,visible=true,last=0,t0=0,raf=0,pvs=0;
+    function frame(now){
+      raf=requestAnimationFrame(frame);
+      var dt=Math.min(.05,(now-last)/1000||.016);last=now;
+      if(!dragging){
+        var idle=now-lastI,auto=idle>IDLE,f=1-Math.exp(-dt*(auto?1.3:1.1));
+        wv.x+=(0-wv.x)*f;wv.y+=((auto?AUTO:0)-wv.y)*f;wv.z+=(0-wv.z)*f;
+        rot(wv.x*dt,wv.y*dt,wv.z*dt);
+        if(auto){   /* po chvíli sa zostava plynule narovná a točí sa sama */
+          eul.setFromQuaternion(Q,'YXZ');eul.x=PITCH0;eul.z=0;Qt.setFromEuler(eul);
+          Q.slerp(Qt,1-Math.exp(-dt*.7));
+        }
+      }
+      /* pružinová fyzika: veci doháňajú otáčanie (zotrvačnosť), vychýlia sa a tlmene sa vrátia na svoje miesto */
+      var dtp=Math.min(dt,.033);pvs+=(clamp(wv.x,-8,8)-pvs)*.25;
+      var vc=clamp(wv.y,-9,9);
+      for(var i=0;i<items.length;i++){
+        var it=items[i];
+        var a1=-it.w*it.w*(it.sw+it.s1*it.k1*vc)-2*.2*it.w*it.swv;
+        it.swv+=a1*dtp;it.sw=clamp(it.sw+it.swv*dtp,-.9,.9);
+        var a2=-it.w2*it.w2*(it.rl-it.s2*(it.k2*vc+.03*pvs))-2*.22*it.w2*it.rlv;
+        it.rlv+=a2*dtp;it.rl=clamp(it.rl+it.rlv*dtp,-.8,.8);
+      }
+      var tt=(now-t0)/1000;
+      yawG.quaternion.copy(Q);
+      if(!reduce)rig.position.y=BASEY+.22*Math.sin(tt*.55);
+      for(var j=0;j<items.length;j++){
+        var q=items[j],wob=reduce?0:1,ps=q.psi+wob*.1*Math.sin(tt*.5+q.ph)+q.rl;
+        q.lk.rotation.x=Math.PI/2+ps;q.holder.rotation.x=ps;
+        q.G.rotation.z=q.base+wob*.13*Math.sin(tt*.7+q.ph*1.3)+q.sw;
+      }
+      renderer.render(scene,camera);
+      if(!host.classList.contains('ready'))host.classList.add('ready');
+    }
+    function run(){if(running||!visible||document.hidden)return;running=true;t0=t0||performance.now();last=performance.now();raf=requestAnimationFrame(frame)}
+    function stop(){running=false;cancelAnimationFrame(raf)}
+    document.addEventListener('visibilitychange',function(){document.hidden?stop():run()});
+    if('IntersectionObserver' in window){
+      new IntersectionObserver(function(es){visible=es[0].isIntersecting;visible?run():stop()},{rootMargin:'120px 0px'}).observe(host);
+    }
+    function resize(){
+      var w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
+      renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();fit();
+    }
+    if('ResizeObserver' in window)new ResizeObserver(resize).observe(host);else window.addEventListener('resize',resize);
+    run();
+  }
+})();
+</script>
 <script>
 document.documentElement.classList.add('js');
 (function(){var go=function(){document.documentElement.classList.add('go')};
@@ -842,7 +1329,7 @@ document.documentElement.classList.add('js');
     o.observe(f);})();
 (function(){
   var EN={"Upratovanie": "Cleaning", "cena a počet upratovaní sa započítajú do ročných nákladov; ide o odhad, vždy je to individuálne": "the price and number of cleanings are counted in annual costs; this is an estimate and is always individual", "S upratovaním": "With cleaning", "Bez upratovania": "Without cleaning", "Cena jedného upratovania (€)": "Price of one cleaning (€)", "Počet upratovaní za rok": "Number of cleanings per year", "dlhodobý nájom: jednorazovo pri zmene nájomcu; krátkodobý: podľa počtu prenájmov (priemerný pobyt 3 noci)": "long-term: once at a change of tenant; short-term: by the number of rentals (average stay 3 nights)", "Forme (tvar, forma, architektúra)": "Forme (shape, form, architecture)", "a zároveň": "and at the same time", "for (vnútorný svet, útočisko)": "for (inner world, refuge)", ". V bývaní to znamená premyslený dizajn a bezpečné miesto.": ". In living, it means thoughtful design and a safe place.","Francúzske slovo pre zápal, vášeň, intenzitu, vrúcnosť, nadšenie a hlboký prežitok. Dodáva architektúre názvu emóciu a pocit výnimočného zážitku.":"The French word for fervour, passion, intensity, warmth, enthusiasm and deep experience. It gives the architecture of the name emotion and a sense of an exceptional experience.","Tvorca. Ten, kto dáva surovému materiálu dokonalú formu, priestoru tvar a podobu, podobne ako sochárka, sochár alebo architektka, architekt.":"Creator. The one who gives raw material its perfect form, and space its shape and appearance, much like a sculptor or an architect.","Na formu a duchovno v názve nadväzuje tagline, ktorý k nim pridáva spomalenie, bytie v prítomnom okamihu a povznesenie mysle.":"The tagline builds on the form and the spirit in the name, adding slowing down, being in the present moment and lifting the mind.","Symbióza významov":"Symbiosis of meanings","Názov":"Name","Daň z príjmu z prenájmu":"Income tax on rental income","fyzická osoba, sadzby 2026 od 19 %":"natural person, 2026 rates from 19%","firma, sadzby 2026 od 10 % do 24 %":"company, 2026 rates from 10% to 24%","Sadzba dane pre firmu":"Company tax rate","do 100 000 € príjmov 10 %, do 5 mil. € 21 %, nad 5 mil. € 24 %":"10% up to €100,000 of revenue, 21% up to €5 million, 24% above","Podľa príjmov":"By revenue","Sadzba dane pre fyzickú osobu":"Natural person tax rate","progresívne pásma: 19 % do 43 983 €, 25 % do 60 349 €, 30 % do 75 010 €, 35 % nad tým":"progressive bands: 19% up to €43,983, 25% up to €60,349, 30% up to €75,010, 35% above","Progresívne":"Progressive","19 %":"19%","25 %":"25%","30 %":"30%","35 %":"35%","10 %":"10%","21 %":"21%","24 %":"24%","Bez dane":"No tax","Fyzická osoba":"Natural person","Firma":"Company","Starostlivosť 24/7 a špeciálne služby":"24/7 care and special services","Špeciálne služby":"Special services","Starostlivý babysitting a animátorstvo pre deti, šéfkuchár na želanie, upratovanie aj mimo harmonogramu, sprievodca a itinerár pre hlbšie spojenie s mestom, gastronomický a kultúrny výber zážitkov a concierge k vašim službám.":"Attentive babysitting and children\'s entertainment, a private chef on request, cleaning even outside the schedule, a guide and itinerary for a deeper connection with the city, a selection of gastronomic and cultural experiences, and a concierge at your service.","Prinášame ľuďom":"We bring people","bývanie povznášajúce prítomnosť":"a way of living that elevates presence",", aké nie je vôbec bežné docieliť ani pri neobmedzenom rozpočte.":", the kind that is not at all common to achieve even with an unlimited budget.","Koncept": "Concept", "Bývanie": "Living", "Investovanie": "Investing", "Pre partnerov": "For partners", "Otvorenosť bývaniu, s akým sa bežný trh nedá porovnať": "Open to a kind of living the ordinary market can't match", "Kurátorované portfólio unikátnych bytov na prenájom v Bratislave. Každý byt vzniká spoluprácou s vybraným architektom a prenajíma sa cez vlastnú platformu, podľa našich pravidiel.": "A curated portfolio of unique rental apartments in Bratislava. Every apartment is created in collaboration with a selected architect and rented through our own platform, under our own rules.", "Mám byt alebo kapitál": "I have an apartment or capital", "Ako formeur funguje": "How formeur works", "Neporovnateľná úroveň bývania za porovnateľné ceny": "An incomparable standard of living at comparable prices", "Bežný prenájom rieši štvorcové metre. formeur zvyšuje kvalitu života: od návrhu priestoru cez pravidlá až po starostlivú službu.": "Ordinary rental deals with square metres. formeur raises quality of life: from the design of the space through the rules to attentive service.", "Unikátne byty s podpisom architekta": "Unique apartments signed by an architect", "Do portfólia sa dostane len byt s charakterom, ktorý vzniká alebo sa dokončuje v spolupráci s architektom. Kým iní na zariadení šetria, my vytvárame priestor, ktorý povznáša každodenný život.": "Only an apartment with character makes it into the portfolio – one created or completed in collaboration with an architect. While others cut corners on furnishing, we create a space that elevates everyday life.", "Nadčasová realizácia": "Timeless execution", "Poctivé materiály a autorský dizajn nestrácajú hodnotu v deň nasťahovania ani plynúcim časom. Navyšujú cenu nehnuteľnosti a pretrvajú bez nutnosti neustálych opráv.": "Honest materials and authorial design do not lose value on move-in day or with the passing of time. They raise the property's price and last without the need for constant repairs.", "Odomknutie prázdnych bytov a zvyšovanie dostupnosti": "Unlocking empty apartments and improving availability", "V Bratislave zostáva nevyužitých približne 27 600 bytov, zatiaľ čo ľudia narážajú na nedostupnosť kvalitného bývania. Existujúce a budúce prázdne nehnuteľnosti vraciame do života mesta formou férového a kultivovaného prenájmu.": "Around 27,600 apartments in Bratislava stand unused, while people struggle to find quality housing. We bring existing and future empty properties back to life in the city through fair and refined rental.", "Spoločensky zodpovedný prenájom": "Socially responsible rental", "Kladieme dôraz na harmonické fungovanie bytových domov a dobré susedské vzťahy. Prenájom u nás nie je anonymné prežívanie, ale kultivované spolunažívanie.": "We emphasise the harmonious functioning of apartment buildings and good neighbourly relations. Renting with us is not anonymous living side by side, but refined coexistence.", "Najlepšie miesta Bratislavy": "The best places in Bratislava", "Vyberáme len kvalitné rezidenčné projekty v lokalitách, ktoré majú dlhodobú hodnotu a prirodzenú občiansku vybavenosť.": "We select only quality residential projects in locations with long-term value and natural local amenities.", "Správa pod kontrolou": "Management under control", "Rezervácia, dôkladné overovenie aj zmluva na jednom mieste, bez externých bookingových služieb a s jasnými pravidlami pre celé portfólio.": "Booking, thorough vetting and the contract in one place, without external booking services and with clear rules across the whole portfolio.", "Starostlivosť 24/7": "24/7 care", "O pohodlie nájomcov aj bezchybný stav nehnuteľnosti sa staráme nepretržite.": "We look after tenants' comfort and the flawless condition of the property around the clock.", "Ako to vzniklo": "How it came to be", "S ideou prišiel brand specialist": "The idea came from brand specialist", "pri dokončovaní bytu podľa vlastného konceptu v budove medzičasom ocenenej cenou za architektúru CE ZA AR 2025.": "while he was finishing an apartment to his own concept, in a building that has since won the architecture award CE ZA AR 2025.", "Pritom si všímal vzostupný trend investičných nehnuteľností, no zároveň ponuku, ktorá tragicky pokrivkáva za štandardom a možnosťami dneška.": "At the same time, he noticed the rising trend in investment property, but also an offer that tragically lags behind today's standards and possibilities.", "Rovnako mal možnosť pozorovať nie úplne ideálny výkon vlastníckeho práva pri prenájme bytov, čo znamená komplikácie pre život ďalších obyvateľov.": "He also had the chance to observe the not entirely ideal exercise of ownership rights in apartment rental, which means complications for the lives of other residents.", "S „profesionálnou reformáciou“ sa nedalo inak, ako nastaviť zaužívaným reáliám novú realitu.": "With a “professional reformation”, there was no choice but to set a new reality against entrenched realities.", "„Všetci investujú do bytov, no nikto neinvestuje do bytov.“": "“Everyone invests in apartments, yet nobody invests in apartments.”", "Povznášajúca prítomnosť v čase a priestore": "Elevating presence in time and space", "Bývanie, pri ktorom nemusíte robiť kompromis medzi dizajnom, dostupnosťou a istotou. V čase, keď je vlastná hypotéka pre mnohých nedostupná alebo keď trh ponúka len neosobné byty bez duše, prinášame priestor, v ktorom chce bývať každý.": "Living where you don't have to compromise between design, affordability and security. At a time when a mortgage of one's own is out of reach for many, or when the market offers only impersonal apartments without soul, we bring a space where everyone wants to live.", "Byt od renomovaného autora": "An apartment by a renowned author", "Priestor, ktorý navrhol architekt pre skutočný život, nie náhodný výsledok trhu s najlacnejším vybavením.": "A space designed by an architect for real life, not a random outcome of a market with the cheapest fit-out.", "Dostupný nadštandard": "Accessible premium", "Získate domov v špičkovom štandarde v súlade s vaším životným štýlom a v najlepších lokalitách Bratislavy bez nutnosti viazať sa k hypotéke.": "You get a home at a top standard, in line with your lifestyle and in the best locations in Bratislava, without being tied to a mortgage.", "Priama rezervácia": "Direct booking", "Vyberiete byt, termín a podmienky v jednom prehľadnom systéme bez sprostredkovateľských poplatkov.": "Choose the apartment, date and terms in one clear system, with no intermediary fees.", "Jasné a férové pravidlá": "Clear and fair rules", "Rovnaké, transparentné a zrozumiteľné podmienky pre všetky byty v portfóliu.": "The same transparent and understandable terms for all apartments in the portfolio.", "Údržba, komunikácia a riešenie akýchkoľvek situácií pod jednou strechou s nepretržitou podporou pre maximálne pohodlie.": "Maintenance, communication and the handling of any situation under one roof, with round-the-clock support for maximum comfort.", "Načasovanosť na hodnotnú nadčasovosť": "Timing for valuable timelessness", "Bežné investovanie neinvestuje nič navyše a vytvára zameniteľné byty, ktoré súperia len cenou. Šetria na zariadení, no v konečnom dôsledku prerábajú na prázdnych mesiacoch, nižšom nájomnom a rýchlom opotrebení bytu.": "Ordinary investing invests nothing extra and creates interchangeable apartments that compete on price alone. They save on furnishing, yet ultimately lose out through empty months, lower rent and quick wear of the apartment.", "My ideme opačnou cestou. Riešime paradox 27 600 neobývaných bratislavských bytov (vyše 11 % bytového fondu), ktorých majiteľstvo sa obáva starostí s nájomníctvom, správou či období, keď zostanú prázdne, a premieňame ich na bezpečné aktíva.": "We take the opposite path. We address the paradox of 27,600 empty apartments in Bratislava (over 11% of the housing stock), whose owners fear the hassle of tenants, management or periods when they stay empty, and we turn them into secure assets.", "Vyššia pravdepodobnosť plnej obsadenosti": "Higher likelihood of full occupancy", "O byty s vysokou kvalitou života je neustály záujem. Kým priemerné byty ostávajú mesiace prázdne, atraktivita nášho portfólia stláča prestoje na absolútne minimum.": "Apartments with a high quality of life are in constant demand. While average apartments stay empty for months, the appeal of our portfolio keeps vacancies to an absolute minimum.", "Vlastná cenová hladina": "Its own price level", "Investícia do architektúry vytvára na trhu jedinečný kus. Nekonkurujete desiatkam rovnakých bytov v okolí, ale vďaka unikátnej hodnote máte nastavené adekvátne nájomné.": "Investment in architecture creates a one-of-a-kind unit on the market. You do not compete with dozens of identical apartments nearby; thanks to its unique value you can set an adequate rent.", "Spoločenský presah a zodpovednosť": "Social impact and responsibility", "Investícia nezostáva zabetónovaným kapitálom. Oživuje poddimenzovaný bytový fond v Bratislave a prináša na trh kultivované bývanie, ktoré pomáha riešiť krízu jeho dostupnosti.": "Investment does not remain concreted-in capital. It revitalises Bratislava's undersized housing stock and brings refined living to the market, helping to ease the crisis of its affordability.", "Obstojné zhodnotenie kapitálu": "Solid capital appreciation", "Lacné zariadenie rýchlo zastaráva, zatiaľ čo nadčasová realizácia s podpisom vybraných architektov chráni investíciu a urýchľuje rast hodnoty nehnuteľnosti.": "Cheap furnishing quickly ages, whereas timeless execution signed by selected architects protects the investment and accelerates the growth of the property's value.", "Bezpečie pre majetok a susedov": "Security for property and neighbours", "Dôkladný výber nájomníctva, zábezpeka, poistenie zodpovednosti, jednotné pravidlá a starostlivosť 24/7 eliminujú riziko vandalizmu či konfliktov v dome, ktoré dnes odrádzajú tisíce vlastníkov od prenájmu.": "Careful tenant selection, a deposit, liability insurance, uniform rules and 24/7 care eliminate the risk of vandalism or conflicts in the building, which today discourage thousands of owners from renting.", "Kompletná realizácia a správa na kľúč": "Complete delivery and turnkey management", "Prioritný záujem máme o holobyty a projekty pred dokončením v najlepších lokalitách Bratislavy. Staráme sa o analýzu, architekta, realizáciu aj následnú správu, pričom byt zostáva vo vlastníctve investora s možnosťou eventuálneho odkúpenia.": "Our priority is shell apartments and projects before completion in the best locations in Bratislava. We take care of analysis, the architect, delivery and subsequent management, while the apartment remains owned by the investor with the possibility of an eventual buyout.", "Čísla": "Numbers", "Východiskové údaje z bratislavského trhu a jednoduchý prepočet, ako sa pri rovnakom byte líši čistý výnos štandardného prenájmu a prenájmu cez formeur. Hodnoty v tabuľke sú ilustračné predpoklady, prepíšte ich podľa konkrétneho bytu.": "Baseline data from the Bratislava market and a simple calculation of how the net yield of a standard rental differs from a rental through formeur for the same apartment. The values in the table are illustrative assumptions; overwrite them for your specific apartment.", "889–934 €": "€889–934", "mesačné nájomné dvojizbového bytu mimo Starého Mesta vrátane energií": "monthly rent of a two-room apartment outside the Old Town, utilities included", "Bencont Investments, 3. štvrťrok 2026": "Bencont Investments, Q3 2026", "4 535 €/m²": "€4,535/m²", "priemerná ponuková cena bytov z druhej ruky v Bratislave, priemerný byt stojí 306 277 €": "average asking price of second-hand apartments in Bratislava; the average apartment costs €306,277", "5 499 €/m²": "€5,499/m²", "priemerná ponuková cena bytov z druhej ruky v Starom Meste": "average asking price of second-hand apartments in the Old Town", "5 361 €/m²": "€5,361/m²", "priemerná ponuková cena bytov v novostavbách v Bratislave vrátane DPH": "average asking price of apartments in new developments in Bratislava, VAT included", "Bencont Investments, 3. štvrťrok 2026; predané byty v priemere 5 213 €/m²": "Bencont Investments, Q3 2026; sold apartments averaged €5,213/m²", "≈ 3,85 %": "≈ 3.85%", "priemerný hrubý ročný výnos z prenájmu starších bytov v Bratislave": "average gross annual yield from renting older apartments in Bratislava", "3–4 %": "3–4%", "realistický čistý výnos dvojizbových bytov v Bratislave po odpočítaní energií a fondu opráv": "realistic net yield of two-room apartments in Bratislava after deducting utilities and the repair fund", "odborný odhad, TASR": "expert estimate, TASR", "Štandard": "Standard", "Predvoľba ceny 2-i bytu": "Price preset, 2-room apartment", "cena a nájomné podľa lokality, Bencont Investments, 3. štvrťrok 2026": "price and rent by location, Bencont Investments, Q3 2026", "Ilustračná": "Illustrative", "240 000 €": "€240,000", "Priemer Bratislavy": "Bratislava average", "306 277 €": "€306,277", "Staré Mesto": "Old Town", "≈ 383 000 €": "≈ €383,000", "Cena bytu (€)": "Apartment price (€)", "rovnaká pre oba scenáre": "the same for both scenarios", "Predvoľba dokončenia formeur": "formeur finishing preset", "mení dokončenie, nájomné a prázdne mesiace formeur": "changes the finishing cost, rent and vacant months for formeur", "Nadštandard": "Premium", "40 000 €": "€40,000", "700 000 €": "€700,000", "Dokončenie interiéru (€)": "Interior finishing (€)", "Mesačné nájomné (€)": "Monthly rent (€)", "Typ štandardného prenájmu": "Type of standard rental", "mení náklady na správu a booking v stĺpci Štandard a nájomné, prázdne mesiace a upratovanie v oboch stĺpcoch": "changes the management and booking costs in the Standard column and the rent, vacant months and cleaning in both columns", "Dlhodobý · 12 %": "Long-term · 12%", "Krátkodobý · 30 %": "Short-term · 30%", "Náklady na správu a booking (% z nájmu)": "Management and booking costs (% of rent)", "štandard: booking portály a správcovské spoločnosti spolu; formeur: jeden poplatok za správu bez bookingu": "standard: booking portals and property management companies combined; formeur: a single management fee without booking", "Prázdne mesiace za rok": "Vacant months per year", "medzi nájomcami": "between tenants", "Ročné náklady vlastníka (€)": "Annual owner costs (€)", "fond opráv, poistenie, daň": "repair fund, insurance, tax", "Rast hodnoty: predvoľba": "Value growth: preset", "odhad formeur: štandard 6,1 % a formeur 9 % ročne": "formeur estimate: standard 6.1% and formeur 9% per year", "Bez rastu · 0 %": "No growth · 0%", "Odhad · 6,1 % / 9 %": "Estimate · 6.1% / 9%", "Ročný rast hodnoty bytu (%)": "Annual apartment value growth (%)", "z celkovej investície": "of the total investment", "Ročná návratnosť investície": "Annual return on investment", "štandardný prenájom": "standard rental", "Z čoho sa skladá": "What it is made of", "Cena jedného prázdneho mesiaca": "Cost of one vacant month", "Nejde o finančné ani daňové poradenstvo ani o záruku výnosu. Daň z príjmu sa zohľadňuje len pri zvolenej možnosti. Prepočet nezahŕňa financovanie ani zmeny cien a nájmov. Predvolené hodnoty sú ilustračné.": "This is not financial or tax advice or a guarantee of return. Income tax is taken into account only when that option is selected. The calculation does not include financing or changes in prices and rents. Default values are illustrative.", "Ak chcete stavať na nevšednosti, pridajte sa": "If you want to build on the extraordinary, join\u00a0us", "Máte voľné prostriedky alebo byt s potenciálom? Spolu na bratislavský trh priniesieme kurátorované bývanie v portfóliu formeur, ktoré nemá obdobu.": "Do you have free funds or an apartment with potential? Together we will bring curated living to the Bratislava market in the formeur portfolio, which has no equal.", "Mám byt": "I have an apartment", "Váš byt – prázdny alebo pred dokončením – prejde kurátorským posúdením. V prípade, že ho vyberieme, prevezmeme kompletnú realizáciu aj správu 24/7.": "Your apartment – empty or before completion – goes through a curatorial review. If we select it, we take over complete delivery and 24/7 management.", "Mám kapitál": "I have capital", "Financujete kúpu a dokončenie unikátneho bytu bez akýchkoľvek starostí. Získate plné vlastnícke právo k nehnuteľnosti s výnosom, spoločenským presahom a možnosťou budúceho odkúpenia.": "You finance the purchase and completion of a unique apartment without any worries. You get full ownership of the property with a return, social impact and the option of a future buyout.", "Chcem si rezervovať bývanie vo formeur": "I want to reserve a home with formeur", "Zatiaľ sa chcem informovať": "I just want information for now", "Meno": "Name", "Ako chcete spolupracovať": "How would you like to cooperate", "Mám byt na zaradenie do portfólia": "I have an apartment for the portfolio", "Mám kapitál na financovanie bytu": "I have capital to finance an apartment", "Správa": "Message", "Súhlasím so spracovaním osobných údajov, ktoré som uviedol vo formulári (meno, e-mail a obsah správy), spoločnosťou formeur výlučne na účely odpovede na môj záujem a prípravy ďalšej spolupráce. Súhlas môžem kedykoľvek odvolať. Údaje nebudú poskytnuté tretím stranám a budú uchované len po dobu nevyhnutnú na tento účel.": "I consent to the processing of the personal data I provided in this form (name, e-mail and message content) by formeur solely to respond to my interest and prepare further cooperation. I may withdraw my consent at any time. The data will not be passed to third parties and will be kept only for as long as necessary for this purpose.", "Odoslať záujem": "Send inquiry", "Kurátorované bývanie, Bratislava": "Curated living, Bratislava"};
-  var ARIA={"Upratovanie": "Cleaning","Cena upratovania formeur": "Cleaning price, formeur","Počet upratovaní formeur": "Number of cleanings, formeur","Sadzba dane pre fyzickú osobu":"Natural person tax rate","Sadzba dane pre firmu":"Company tax rate","Daň z príjmu":"Income tax","Formeur – domov": "Formeur – home", "Formeur – hore": "Formeur – back to top", "Hlavná navigácia": "Main navigation", "Typ štandardného prenájmu": "Type of standard rental", "Predvoľba ceny bytu": "Apartment price preset", "Predvoľba dokončenia formeur": "formeur finishing preset", "Predvoľba rastu hodnoty": "Value growth preset", "Dokončenie interiéru formeur": "Interior finishing, formeur", "Mesačné nájomné formeur": "Monthly rent, formeur", "Prázdne mesiace formeur": "Vacant months, formeur", "Ročné náklady formeur": "Annual costs, formeur", "Rast hodnoty formeur": "Value growth, formeur", "Náklady na správu a booking formeur": "Management and booking costs, formeur", "Súhlasím so spracovaním osobných údajov (GDPR)": "I consent to the processing of personal data (GDPR)", "Jazyk": "Language"};
+  var ARIA={"Interaktívny 3D model: voľne sa vznášajúci kľúč od bytu, kľúč od schránky, prístupový čip a kovová kľúčenka s logom formeur na malom keyringu": "Interactive 3D model: a floating apartment key, mailbox key, access chip and a metal formeur logo keychain on a small keyring","Upratovanie": "Cleaning","Cena upratovania formeur": "Cleaning price, formeur","Počet upratovaní formeur": "Number of cleanings, formeur","Sadzba dane pre fyzickú osobu":"Natural person tax rate","Sadzba dane pre firmu":"Company tax rate","Daň z príjmu":"Income tax","Formeur – domov": "Formeur – home", "Formeur – hore": "Formeur – back to top", "Hlavná navigácia": "Main navigation", "Typ štandardného prenájmu": "Type of standard rental", "Predvoľba ceny bytu": "Apartment price preset", "Predvoľba dokončenia formeur": "formeur finishing preset", "Predvoľba rastu hodnoty": "Value growth preset", "Dokončenie interiéru formeur": "Interior finishing, formeur", "Mesačné nájomné formeur": "Monthly rent, formeur", "Prázdne mesiace formeur": "Vacant months, formeur", "Ročné náklady formeur": "Annual costs, formeur", "Rast hodnoty formeur": "Value growth, formeur", "Náklady na správu a booking formeur": "Management and booking costs, formeur", "Súhlasím so spracovaním osobných údajov (GDPR)": "I consent to the processing of personal data (GDPR)", "Jazyk": "Language"};
   var TITLE={sk:document.title,en:'formeur – curated apartments for rent in Bratislava'};
   var orig=new Map(),oattr=new Map();
   function norm(t){return t.replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim()}
