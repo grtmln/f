@@ -1015,7 +1015,7 @@ header .lang{--n:5}
       lockup(pw,ph,function(tx){
         if(!tx)return;
         function face(sgn){
-          var m=new THREE.MeshPhysicalMaterial({color:0xffffff,map:tx.map,metalness:1,roughness:1,roughnessMap:tx.rough,bumpMap:tx.height,bumpScale:.3,displacementMap:tx.height,displacementScale:.05,alphaMap:tx.height,alphaTest:.5,alphaToCoverage:true,envMapIntensity:1.15});
+          var m=new THREE.MeshPhysicalMaterial({color:0xffffff,map:tx.map,metalness:1,roughness:1,roughnessMap:tx.rough,bumpMap:tx.height,bumpScale:1.5,displacementMap:tx.height,displacementScale:.05,alphaMap:tx.height,alphaTest:.5,alphaToCoverage:true,envMapIntensity:1.15});
           var p=new THREE.Mesh(new THREE.PlaneGeometry(pw,ph,Math.round(pw*36),Math.round(ph*36)),m);
           p.position.set(cx,cy,sgn*.1102);if(sgn<0)p.rotation.y=Math.PI;g.add(p);
         }
@@ -1048,7 +1048,7 @@ header .lang{--n:5}
             for(y=0;y<Ch;y++)for(x=0;x<Cw;x++){
               k=(y*Cw+x)*4;var a=al[k+3]/255,hh=bl[k+3];
               var pr=150+70*col[x]*(.7+.3*((y*7+x)%5)/5),pc=92+34*col[x];
-              var rr=pr+(46-pr)*a,cc=pc+(238-pc)*a;
+              var ed=a-hh/255,rr=pr+(46-pr)*a,cc=Math.max(0,Math.min(255,pc+(238-pc)*a+150*ed));
               im.data[k]=im.data[k+1]=im.data[k+2]=cc;im.data[k+3]=255;
               ir.data[k]=ir.data[k+1]=ir.data[k+2]=rr;ir.data[k+3]=255;
               ih.data[k]=ih.data[k+1]=ih.data[k+2]=hh;ih.data[k+3]=255;
@@ -1075,12 +1075,12 @@ header .lang{--n:5}
       var out=roundedPoly(oct(A+hw,B+hw,c+.08),.08,new THREE.Shape()),inn=roundedPoly(oct(A-hw,B-hw,c-.08).reverse(),.045,new THREE.Path());
       out.holes.push(inn);
       var rg=mesh(ext(out,.26,.05,.045,5),M.titan);rig.add(rg);
-      var Z=.4;
+      var Z=.3;
       function cut(w,h,x,y,r){var b=mesh(new THREE.BoxGeometry(w,h,Z),M.dark,true);b.position.set(x,y,0);b.rotation.z=r||0;rig.add(b)}
       cut(.34,.018,A,-.55,0);                       /* priečny rez na pravom páse – otváranie */
       cut(.34,.018,A-c/2,B-c/2,Math.PI/4);          /* druhý rez pri pravom hornom rohu */
       cut(.018,.64,-A+.1,1.25,0);                   /* tenká drážka vľavo hore (zámok) */
-      cut(1.45,.018,-A+.8,B-.1,0);                  /* a pokračovanie pozdĺž horného pásu */
+      cut(.9,.018,0,B-.1,0);                  /* a pokračovanie pozdĺž horného pásu */
     })();
     var builders=[tagPlate,chip,aptKey,mailKey],angs=[rnd(-10,10)],tries=0;
     while(angs.length<4&&tries++<800){
