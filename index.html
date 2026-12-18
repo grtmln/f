@@ -817,7 +817,9 @@ header .lang{--n:5}
       plateM:new THREE.MeshPhysicalMaterial({color:0x8d9297,metalness:1,roughness:.6,roughnessMap:brush,envMapIntensity:1.05}),
       dark:new THREE.MeshPhysicalMaterial({color:0x3f464c,metalness:1,roughness:.5,envMapIntensity:.9}),
       groove:new THREE.MeshPhysicalMaterial({color:0x8d959b,metalness:.9,roughness:.55,envMapIntensity:.9}),
-      abs:new THREE.MeshPhysicalMaterial({color:0x101112,metalness:0,roughness:.5,clearcoat:.3,clearcoatRoughness:.35,envMapIntensity:1})
+      chan:new THREE.MeshPhysicalMaterial({color:0x2b2f33,metalness:.9,roughness:.5,envMapIntensity:.7}),
+      brass:new THREE.MeshPhysicalMaterial({color:0xd2a65a,metalness:1,roughness:.32,envMapIntensity:1.2}),
+      abs:new THREE.MeshPhysicalMaterial({color:0x121314,metalness:0,roughness:.62,clearcoat:.12,clearcoatRoughness:.5,envMapIntensity:.9})
     };
 
     /* ---------- geometria ---------- */
@@ -931,44 +933,51 @@ header .lang{--n:5}
 
     /* kľúč od bytu – čierna hlava RESIST; čepeľ s dvoma dlhými štrbinami a radom jamiek (podľa fotky) */
     function aptKey(){
-      var g=new THREE.Group(),holes=[[2.75,1.45,.38],[3.02,2.5,.2]];
-      g.add(mesh(ext(rrect(3.4,2.9,.45,holes),.42,.12,.12,6),M.abs));
-      var bl=polyShape([[.35,.8],[-4.6,.8],[-4.6,1.74],[-4.22,2.1],[.35,2.1]],.05,[]);
-      /* dve zúžené štrbiny (špicaté smerom k hlave) a rad jamiek pri hrote – podľa fotky */
+      /* podľa fotky (RF7): lichobežníková čierna hlava, okrúhly otvor pri okraji, plochá čepeľ s dvoma zúženými štrbinami */
+      var g=new THREE.Group(),L=2.78;
+      g.add(mesh(ext(polyShape([[0,.33],[0,2.57],[L,2.9],[L,0]],.26,[[2.32,1.45,.35]]),.42,.12,.12,6),M.abs));
+      /* čepeľ podľa fotky: pravá polovica je hladký niklový pás, ľavá má dve zúžené štrbiny s mosadznou výplňou,
+         okrúhly výrez a od neho po hrot vyfrézovaný tmavý kanál s dvoma lištami a riadkom zárezov; hrot je šikmo zrezaný */
+      var bl=polyShape([[.3,1.0],[-4.2,1.0],[-4.36,1.45],[-1.9,1.45],[-1.9,1.9],[.3,1.9]],.03,[]);
       function taper(x0,x1,yc,h){
-        var p=new THREE.Path(),xm=x0+(x1-x0)*.5;
+        var p=new THREE.Path(),xm=x0+(x1-x0)*.45;
         p.moveTo(x0+.05,yc-h);p.lineTo(xm,yc-h);p.lineTo(x1,yc);p.lineTo(xm,yc+h);p.lineTo(x0+.05,yc+h);
         p.quadraticCurveTo(x0-.02,yc+h,x0-.02,yc);p.quadraticCurveTo(x0-.02,yc-h,x0+.05,yc-h);return p;
       }
-      bl.holes.push(taper(-4.3,-.55,1.9,.125));
-      bl.holes.push(taper(-2.35,-.55,1.5,.07));
-      [-4.28,-3.98,-3.7,-3.4,-3.12,-2.9,-2.68,-2.5].forEach(function(x,i){
-        var p=new THREE.Path();p.absarc(x,1.5+(i%2?.015:-.012),.052+(i%3)*.012,0,Math.PI*2,true);bl.holes.push(p);
-      });
+      var sl=[taper(-1.88,-.59,1.77,.085),taper(-1.85,-.59,1.55,.07)];
+      sl.forEach(function(p){bl.holes.push(p)});
       g.add(mesh(ext(bl,.2,.03,.03,4),M.nickel));
-      var tex=relief(3.4,2.9,150,function(x,p){
-        txt(x,p,'RESIST',1.0,1.3,.58,-Math.PI/2,800,.05);
-        x.lineWidth=.045;x.beginPath();x.arc(1.0,2.45,.22,0,Math.PI*2);x.stroke();
-        txt(x,p,'R',1.0,2.45,.28,0,800,0);
+      sl.forEach(function(p){g.add(mesh(ext(new THREE.Shape(p.getPoints(16)),.1,.015,.012,2),M.brass,true))});
+      /* kanál: tmavé dno, ľavá a vnútorná lišta, zárezy */
+      var fl=mesh(ext(rectShape(-4.36,1.45,-1.9,1.9),.08,.01,.01,2),M.chan,true);g.add(fl);
+      g.add(mesh(ext(rectShape(-4.4,1.8,-1.9,1.9),.2,.02,.02,3),M.nickel,true));
+      g.add(mesh(ext(rectShape(-4.3,1.45,-1.9,1.62),.15,.02,.02,3),M.nickel,true));
+      [-2.45,-2.85,-3.2,-3.56,-3.97].forEach(function(x,i){
+        var b=mesh(new THREE.BoxGeometry(.11,.1,.05),M.nickel,true);b.position.set(x,1.69+(i%2?.01:-.01),.04);g.add(b);
       });
-      g.add(decal(rectShape(.25,.3,2.25,2.6),M.abs,tex,.332));
-      return {g:g,hx:2.75,hy:1.45,ang:Math.PI};
+      var dsc=mesh(new THREE.CylinderGeometry(.2,.2,.02,40),M.brass,true);dsc.rotation.x=Math.PI/2;dsc.position.set(-2.13,1.55,.132);g.add(dsc);
+      var tex=relief(3.0,2.9,170,function(x,p){
+        txt(x,p,'RF',1.3,1.87,.55,-Math.PI/2,900,.02);
+        x.fillRect(1.08,.54,.4,.62);
+        x.fillStyle='#808080';txt(x,p,'7',1.28,.85,.5,-Math.PI/2,900,0);
+      });
+      g.add(decal(rectShape(.95,.4,1.65,2.5),M.abs,tex,.332));
+      return {g:g,hx:2.32,hy:1.45,ang:Math.PI};
     }
     /* kľúč od schránky – Euro Locks 888: lichobežníková hlava s lištou, dve drážky, pílkové zúbky */
     function mailKey(){
-      var g=new THREE.Group(),hp=[[.5,0],[2.0,0],[2.4,2.6],[0,2.6]];
-      var hs=function(){return polyShape(hp,.28,[[.98,2.05,.31]])};
-      g.add(mesh(ext(hs(),.08,.03,.03,4),M.nickel));
-      /* profil čepele odmeraný z fotky: stupňovité výrezy po oboch stranách, zaoblený hrot */
-      var X0=.62,P=[[0,-.2],[0,.85],[.1,.9],[.1,1.3],[.05,1.5],[.05,2.2],[.1,2.3],[.28,2.72],[.62,2.98],[.84,2.72],[.98,2.3],[1.04,2.2],[1.04,1.9],[.96,1.78],[.96,1.25],[1.05,1.0],[1.1,.9],[1.1,-.2]];
-      var bl=polyShape(P.map(function(q){return [X0+q[0],-q[1]]}),.08,[]);
-      g.add(mesh(ext(bl,.1,.03,.03,4),M.nickel));
-      [[.9,.07,1.7],[1.33,.09,1.7]].forEach(function(v){var gv=mesh(new THREE.BoxGeometry(v[1],v[2],.162),M.groove,true);gv.position.set(v[0],-1.45,0);g.add(gv)});
+      var g=new THREE.Group(),hp=[[.67,0],[1.67,0],[2.4,2.6],[0,2.6]];
+      /* jeden súvislý obrys: hlava plynule prechádza do čepele (bez schodíka), zúbky po oboch stranách */
+      var X0=.67,P=[[0,-.2],[0,1.0],[0,1.16],[.1,1.3],[0,1.44],[0,1.61],[.1,1.75],[0,1.89],[0,2.06],[.1,2.2],[0,2.34],[.18,2.7],[.5,2.98],[.82,2.7],[1,2.4],[1,2.12],[.9,1.98],[1,1.84],[1,1.67],[.9,1.53],[1,1.39],[1,1.22],[.9,1.08],[1,.94],[1,-.2]];
+      var kp=P.map(function(q){return [X0+q[0],-q[1]]});
+      kp.pop();kp.shift();kp.unshift([X0,0]);kp.push([X0+1,0]);
+      kp.push([2.0,0],[2.4,2.32],[2.12,2.6],[.28,2.6],[0,2.32],[.5,0]);
+      g.add(mesh(ext(polyShape(kp,.06,[[.98,2.05,.31]]),.08,.03,.03,4),M.nickel));
+      [[.97,.07,1.7],[1.35,.09,1.7]].forEach(function(v){var gv=mesh(new THREE.BoxGeometry(v[1],v[2],.162),M.groove,true);gv.position.set(v[0],-1.45,0);g.add(gv)});
       var tex=relief(2.4,2.6,200,function(x,p){
-        x.lineWidth=.035;x.beginPath();x.rect(.42,.32,1.56,1.28);x.stroke();
-        txt(x,p,'EURO',1.2,1.35,.34,0,800,.03);txt(x,p,'LOCKS',1.2,.97,.34,0,800,.03);txt(x,p,'888',1.2,.57,.32,0,800,.05);
+        txt(x,p,'EURO',1.2,1.45,.3,0,800,.03);txt(x,p,'LOCKS',1.2,1.07,.3,0,800,.03);txt(x,p,'888',1.2,.76,.26,0,800,.05);
       });
-      g.add(decal(rectShape(.3,.2,2.1,1.7),M.nickel,tex,.072));
+      g.add(decal(polyShape([[.72,.58],[1.62,.58],[1.95,1.7],[.45,1.7]],.05,[]),M.nickel,tex,.072));
       return {g:g,hx:.98,hy:2.05,ang:-Math.PI/2};
     }
     /* čierny prístupový čip – zaoblený štvorec postavený na roh, trojuholníkový otvor v hornom rohu, strecha, panel iD */
@@ -1006,7 +1015,7 @@ header .lang{--n:5}
       lockup(pw,ph,function(tx){
         if(!tx)return;
         function face(sgn){
-          var m=new THREE.MeshPhysicalMaterial({color:0xffffff,map:tx.map,metalness:1,roughness:1,roughnessMap:tx.rough,bumpMap:tx.height,bumpScale:.022,displacementMap:tx.height,displacementScale:.022,alphaMap:tx.height,alphaTest:.5,alphaToCoverage:true,envMapIntensity:1.15});
+          var m=new THREE.MeshPhysicalMaterial({color:0xffffff,map:tx.map,metalness:1,roughness:1,roughnessMap:tx.rough,bumpMap:tx.height,bumpScale:.3,displacementMap:tx.height,displacementScale:.05,alphaMap:tx.height,alphaTest:.5,alphaToCoverage:true,envMapIntensity:1.15});
           var p=new THREE.Mesh(new THREE.PlaneGeometry(pw,ph,Math.round(pw*36),Math.round(ph*36)),m);
           p.position.set(cx,cy,sgn*.1102);if(sgn<0)p.rotation.y=Math.PI;g.add(p);
         }
@@ -1030,7 +1039,7 @@ header .lang{--n:5}
             var c1=cv1.getContext('2d');c1.drawImage(img,0,0,Cw,Ch);
             var al=c1.getImageData(0,0,Cw,Ch).data;
             var cb=document.createElement('canvas');cb.width=Cw;cb.height=Ch;
-            var xb=cb.getContext('2d');try{xb.filter='blur(2px)'}catch(_){}xb.drawImage(cv1,0,0);
+            var xb=cb.getContext('2d');try{xb.filter='blur(3px)'}catch(_){}xb.drawImage(cv1,0,0);
             var bl=xb.getImageData(0,0,Cw,Ch).data;
             var cm=document.createElement('canvas'),cr=document.createElement('canvas'),ch=document.createElement('canvas');
             cm.width=cr.width=ch.width=Cw;cm.height=cr.height=ch.height=Ch;
@@ -1059,7 +1068,20 @@ header .lang{--n:5}
     function rnd(a,b){return a+Math.random()*(b-a)}
     function angDiff(a,b){return Math.abs((((a-b)%360)+540)%360-180)}
     var rig=new THREE.Group(),RR=1.45,CL=.85+LI/2;
-    [.072,-.072].forEach(function(z){var t=mesh(new THREE.TorusGeometry(RR,.072,20,180),M.steel);t.position.z=z;rig.add(t)});
+    /* stredový keyring – plochý titánový osemuholník so zrezanými rohmi (podľa ukážky) */
+    (function(){
+      var A=1.15,B=1.9,c=.64,hw=.16;
+      function oct(A,B,c){return [[-A+c,B],[A-c,B],[A,B-c],[A,-B+c],[A-c,-B],[-A+c,-B],[-A,-B+c],[-A,B-c]]}
+      var out=roundedPoly(oct(A+hw,B+hw,c+.08),.08,new THREE.Shape()),inn=roundedPoly(oct(A-hw,B-hw,c-.08).reverse(),.045,new THREE.Path());
+      out.holes.push(inn);
+      var rg=mesh(ext(out,.26,.05,.045,5),M.titan);rig.add(rg);
+      var Z=.4;
+      function cut(w,h,x,y,r){var b=mesh(new THREE.BoxGeometry(w,h,Z),M.dark,true);b.position.set(x,y,0);b.rotation.z=r||0;rig.add(b)}
+      cut(.34,.018,A,-.55,0);                       /* priečny rez na pravom páse – otváranie */
+      cut(.34,.018,A-c/2,B-c/2,Math.PI/4);          /* druhý rez pri pravom hornom rohu */
+      cut(.018,.64,-A+.1,1.25,0);                   /* tenká drážka vľavo hore (zámok) */
+      cut(1.45,.018,-A+.8,B-.1,0);                  /* a pokračovanie pozdĺž horného pásu */
+    })();
     var builders=[tagPlate,chip,aptKey,mailKey],angs=[rnd(-10,10)],tries=0;
     while(angs.length<4&&tries++<800){
       var cand=rnd(0,360),okc=true;
