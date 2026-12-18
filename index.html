@@ -1292,7 +1292,7 @@ document.documentElement.classList.add('js');
     defs.appendChild(cp);defs.appendChild(mk);svg.appendChild(defs);
     var g=el('g',{transform:'translate(0,2)'}),mg=el('g',{mask:'url(#lg-mask)'});
     mg.appendChild(el('path',{'class':'mark',d:markD}));
-    g.appendChild(mg);g.appendChild(el('path',{'class':'lg-leaf',d:'M158 158H0'}));
+    g.appendChild(mg);
     svg.appendChild(g);
     var wrap=el('g',{'clip-path':'url(#lg-clip)'}),rest=el('g',{'class':'lg-rest'}),wg=el('g',{transform:'translate(0,-168)'});
     wg.appendChild(wm);rest.appendChild(wg);tags.forEach(function(t){rest.appendChild(t)});
