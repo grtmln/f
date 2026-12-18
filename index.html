@@ -496,7 +496,7 @@ header .lang{--n:5}
 .js .features .feature:nth-child(5).in .door-i .l{animation:diSlide 1.2s cubic-bezier(.65,0,.25,1) .8s backwards}
 .js .features .feature:nth-child(6).in .door-i .l{transform-origin:0px 30px;animation:diFold 1.2s cubic-bezier(.65,0,.25,1) .8s backwards}
 }
-.keys{position:relative;margin-top:clamp(56px,8vw,104px);height:clamp(380px,56vw,600px);margin-bottom:-56px;cursor:grab;-webkit-user-select:none;user-select:none}
+.keys{position:relative;margin-top:clamp(56px,8vw,104px);height:clamp(500px,80vw,880px);margin-bottom:-80px;cursor:grab;-webkit-user-select:none;user-select:none}
 .keys canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;opacity:0;transition:opacity 1.4s cubic-bezier(.16,1,.3,1)}
 .keys.ready canvas{opacity:1}
 .keys.dragging{cursor:grabbing}
@@ -1094,7 +1094,7 @@ header .lang{--n:5}
       var pa=o.geometry.attributes.position,st=Math.max(1,Math.floor(pa.count/6000));
       for(var k=0;k<pa.count;k+=st){vtx.fromBufferAttribute(pa,k).applyMatrix4(o.matrixWorld);var dd=vtx.length();if(dd>RS)RS=dd}
     });
-    RS=Math.max(RS,RXZ)*1.12;
+    RS=Math.max(RS,RXZ)*1.03;
     key.shadow.camera.left=-RS;key.shadow.camera.right=RS;key.shadow.camera.top=RS;key.shadow.camera.bottom=-RS;key.shadow.camera.far=RS*5;key.shadow.camera.updateProjectionMatrix();
     key.position.set(.55*RXZ,.95*RXZ,.8*RXZ);
 
