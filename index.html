@@ -1073,15 +1073,38 @@ header .lang{--n:5}
       var A=1.15,B=1.9,c=.64,hw=.16;
       function oct(A,B,c){return [[-A+c,B],[A-c,B],[A,B-c],[A,-B+c],[A-c,-B],[-A+c,-B],[-A,-B+c],[-A,B-c]]}
       var out=roundedPoly(oct(A+hw,B+hw,c+.08),.08,new THREE.Shape()),inn=roundedPoly(oct(A-hw,B-hw,c-.08).reverse(),.045,new THREE.Path());
-      out.holes.push(inn);
-      var rg=mesh(ext(out,.26,.05,.045,5),M.titan);rig.add(rg);
-      var Z=.3;
+      /* skutočná medzera v kove (otváranie keyringu): obrys sa na pravom páse rozdelí, takže je vidieť dookola */
+      function closedPts(pts){var q=pts.slice();if(q.length>1&&q[0].distanceTo(q[q.length-1])<1e-6)q.pop();return q}
+      function openWay(pts,yU,yL){
+        var n=pts.length,res=[],k,ins,a,b;
+        for(k=0;k<n;k++){
+          a=pts[k];b=pts[(k+1)%n];res.push(a);ins=[];
+          [yU,yL].forEach(function(yy){if((a.y-yy)*(b.y-yy)<0&&(a.x+b.x)/2>.5)ins.push({t:(yy-a.y)/(b.y-a.y),y:yy})});
+          ins.sort(function(p,q){return p.t-q.t});
+          ins.forEach(function(e){res.push(new THREE.Vector2(a.x+(b.x-a.x)*e.t,e.y))});
+        }
+        var m=res.length,iU=-1,iL=-1;
+        for(k=0;k<m;k++){if(res[k].x>.5){if(Math.abs(res[k].y-yU)<1e-7)iU=k;if(Math.abs(res[k].y-yL)<1e-7)iL=k}}
+        var d=((iL+1)%m===iU)?-1:1,way=[],j=iL;
+        for(;;){way.push(res[j]);if(j===iU)break;j=(j+d+m)%m}
+        return way;
+      }
+      var yU=-.6485,yL=-.6565;
+      var wo=openWay(closedPts(out.extractPoints(24).shape),yU,yL),wi=openWay(closedPts(inn.getPoints(24)),yU,yL).reverse();
+      var ringShape=new THREE.Shape(wo.concat(wi));
+      var rgG=new THREE.ExtrudeGeometry(cleanShape(ringShape),{depth:.3,bevelEnabled:true,bevelThickness:.02,bevelSize:.005,bevelOffset:-.005,bevelSegments:2,curveSegments:24});
+      rgG.translate(0,0,-.15);creaseNormals(THREE,rgG,38);
+      var rg=mesh(rgG,M.titan);rig.add(rg);
+      var Z=.374;
       function cut(w,h,x,y,r){var b=mesh(new THREE.BoxGeometry(w,h,Z),M.dark,true);b.position.set(x,y,0);b.rotation.z=r||0;rig.add(b)}
-      cut(.34,.018,A,-.55,0);                       /* priečny rez na pravom páse – otváranie */
-      cut(.34,.018,A-c/2,B-c/2,Math.PI/4);          /* druhý rez pri pravom hornom rohu */
-      cut(.018,.64,-A+.1,1.25,0);                   /* tenká drážka vľavo hore (zámok) */
-      cut(.9,.018,0,B-.1,0);                  /* a pokračovanie pozdĺž horného pásu */
-    })();
+      function seg(x1,y1,x2,y2){
+        var dx=x2-x1,dy=y2-y1,l=Math.sqrt(dx*dx+dy*dy)+.02;
+        cut(l,.026,(x1+x2)/2,(y1+y2)/2,Math.atan2(dy,dx));
+      }
+      /* výrezy prechádzajú celou šírkou pásu – od vnútornej hrany až von (otváracia klapka keyringu) */
+      function across(x,y,ang,w){cut(.352,w||.026,x,y,ang)}
+      across(A-.1,B-c+.1,Math.PI/4,.028);           /* pri pravom hornom rohu – koniec klapky */
+          })();
     var builders=[tagPlate,chip,aptKey,mailKey],angs=[rnd(-10,10)],tries=0;
     while(angs.length<4&&tries++<800){
       var cand=rnd(0,360),okc=true;
