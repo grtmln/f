@@ -809,13 +809,17 @@ header .lang{--n:5}
     var sg=sc2.getContext('2d');sg.fillStyle='#c4c4c4';sg.fillRect(0,0,256,256);
     for(var q=0;q<1100;q++){var vv=120+Math.floor(Math.random()*135);sg.fillStyle='rgba('+vv+','+vv+','+vv+',.38)';sg.fillRect(Math.random()*256,0,1+Math.random()*1.6,256)}
     var brush=new THREE.CanvasTexture(sc2);brush.wrapS=brush.wrapT=THREE.RepeatWrapping;
+    /* jemná pieskovaná štruktúra (bez smeru) pre plát kľúčenky */
+    var sd=document.createElement('canvas');sd.width=sd.height=256;
+    (function(){var x=sd.getContext('2d'),im=x.createImageData(256,256),i,v;for(i=0;i<65536;i++){v=222+Math.floor(Math.random()*33);im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=v;im.data[i*4+3]=255}x.putImageData(im,0,0)})();
+    var sand=new THREE.CanvasTexture(sd);sand.wrapS=sand.wrapT=THREE.RepeatWrapping;sand.repeat.set(3,3);
     var maxA=renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():1;brush.anisotropy=Math.min(8,maxA);
 
     var M={
       steel:new THREE.MeshPhysicalMaterial({color:0xe3e7ea,metalness:1,roughness:.12,envMapIntensity:1.25}),
       titan:new THREE.MeshPhysicalMaterial({color:0xa4a8ac,metalness:1,roughness:.62,roughnessMap:brush,envMapIntensity:1.1}),
       nickel:new THREE.MeshPhysicalMaterial({color:0xdfe3e6,metalness:1,roughness:.36,roughnessMap:brush,envMapIntensity:1.2}),
-      plateM:new THREE.MeshPhysicalMaterial({color:0x8d9297,metalness:1,roughness:.6,roughnessMap:brush,envMapIntensity:1.05}),
+      plateM:new THREE.MeshPhysicalMaterial({color:0x9ba1a7,metalness:1,roughness:.4,roughnessMap:sand,envMapIntensity:1.1}),
       dark:new THREE.MeshPhysicalMaterial({color:0x3f464c,metalness:1,roughness:.5,envMapIntensity:.9}),
       groove:new THREE.MeshPhysicalMaterial({color:0x8d959b,metalness:.9,roughness:.55,envMapIntensity:.9}),
       chan:new THREE.MeshPhysicalMaterial({color:0x2b2f33,metalness:.9,roughness:.5,envMapIntensity:.7}),
@@ -1071,7 +1075,7 @@ header .lang{--n:5}
             var cm=document.createElement('canvas'),cr=document.createElement('canvas'),ch=document.createElement('canvas');
             cm.width=cr.width=ch.width=Cw;cm.height=cr.height=ch.height=Ch;
             var im=cm.getContext('2d').createImageData(Cw,Ch),ir=cr.getContext('2d').createImageData(Cw,Ch),ih=ch.getContext('2d').createImageData(Cw,Ch);
-            var col=new Float32Array(Cw),x,y,k;for(x=0;x<Cw;x++)col[x]=.55+.45*Math.random();
+            var col=new Float32Array(Cw),x,y,k;for(x=0;x<Cw;x++)col[x]=.8;
             for(y=0;y<Ch;y++)for(x=0;x<Cw;x++){
               k=(y*Cw+x)*4;var a=al[k+3]/255,hh=bl[k+3];
               var pr=150+70*col[x]*(.7+.3*((y*7+x)%5)/5),pc=92+34*col[x];
