@@ -1193,9 +1193,9 @@ header .lang{--n:5}
     cv.addEventListener('lostpointercapture',endDrag);
 
     /* ---------- slučka ---------- */
-    var running=false,visible=true,last=0,t0=0,raf=0,pvs=0,ema=.016,fr=0;
+    var running=false,visible=true,last=0,t0=0,raf=0,pvs=0,ema=.016,fr=0,lf=0;
     function frame(now){
-      raf=requestAnimationFrame(frame);
+      raf=requestAnimationFrame(frame);lf=performance.now();
       var dt=Math.min(.05,(now-last)/1000||.016);last=now;
       if(!dragging){
         var idle=now-lastI,auto=idle>IDLE,f=1-Math.exp(-dt*(auto?1.3:1.1));
@@ -1244,6 +1244,13 @@ header .lang{--n:5}
       renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();fit();
     }
     if('ResizeObserver' in window)new ResizeObserver(resize).observe(host);else window.addEventListener('resize',resize);
+    /* poistka: po obnovení stránky uprostred scény (obnovený scroll, strata kontextu, pozastavený rAF) sa slučka znovu naštartuje */
+    function inView(){var r=host.getBoundingClientRect();return r.bottom>-120&&r.top<(window.innerHeight||800)+120}
+    function kick(){if(document.hidden||!inView())return;if(performance.now()-lf>3000){visible=true;running=false;cancelAnimationFrame(raf);run()}}
+    setInterval(kick,1500);
+    window.addEventListener('pageshow',kick);window.addEventListener('load',function(){setTimeout(function(){resize();kick()},300)});
+    cv.addEventListener('webglcontextlost',function(e){e.preventDefault();stop()});
+    cv.addEventListener('webglcontextrestored',function(){visible=true;running=false;run()});
     run();
   }
 })();
