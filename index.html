@@ -761,7 +761,8 @@ header .lang{--n:5}
   function build(THREE){
     var W=host.clientWidth||800,H=host.clientHeight||600;
     var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,powerPreference:'high-performance'});
-    var PR=Math.min(window.devicePixelRatio||1,1.5);
+    function prFor(w,h){return Math.max(1,Math.min(window.devicePixelRatio||1,3,Math.sqrt(3.8e6/Math.max(1,w*h))))}
+    var PRcap=9,PR=prFor(W,H);
     renderer.setPixelRatio(PR);
     renderer.setSize(W,H,false);
     renderer.setClearColor(0x000000,0);
@@ -1157,7 +1158,9 @@ header .lang{--n:5}
     var camera=new THREE.PerspectiveCamera(26,W/H,.1,400);
     function fit(){
       var vf=camera.fov*Math.PI/360,hf=Math.atan(Math.tan(vf)*camera.aspect);
-      camera.position.set(0,0,Math.max(RS/Math.sin(vf),RS/Math.sin(hf)));
+      var dist=Math.max(RS/Math.sin(vf),RS/Math.sin(hf));
+      camera.position.set(0,0,dist);
+      camera.near=Math.max(.5,dist-RS*1.08);camera.far=dist+RS*1.08;camera.updateProjectionMatrix();   /* úzky rozsah hĺbky = presná hĺbka, žiadne blikanie plôch */
       camera.lookAt(0,0,0);
     }
     fit();
@@ -1227,9 +1230,9 @@ header .lang{--n:5}
       renderer.render(scene,camera);
       /* adaptívna kvalita: ak počítač nestíha, plynulo sa zníži rozlíšenie a potom sa vypnú tiene */
       ema+=(dt-ema)*.06;
-      if(++fr%45===0&&ema>.027&&!dragging){
-        if(PR>.85){PR=Math.max(.8,PR-.3);renderer.setPixelRatio(PR);renderer.setSize(host.clientWidth||W,host.clientHeight||H,false)}
-        else if(renderer.shadowMap.enabled){renderer.shadowMap.enabled=false;key.castShadow=false;scene.traverse(function(o){if(o.material)o.material.needsUpdate=true})}
+      if(++fr%60===0&&fr>180&&ema>.03&&!dragging){
+        if(renderer.shadowMap.enabled){renderer.shadowMap.enabled=false;key.castShadow=false;scene.traverse(function(o){if(o.material)o.material.needsUpdate=true})}
+        else if(PR>1.3){PRcap=Math.max(1.25,PR-.4);cpr=0;resize()}
       }
       if(!host.classList.contains('ready'))host.classList.add('ready');
     }
@@ -1239,9 +1242,14 @@ header .lang{--n:5}
     if('IntersectionObserver' in window){
       new IntersectionObserver(function(es){visible=es[0].isIntersecting;visible?run():stop()},{rootMargin:'120px 0px'}).observe(host);
     }
+    var cw=W,ch=H,cpr=PR;
     function resize(){
       var w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
-      renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();fit();
+      var pr=Math.min(prFor(w,h),PRcap);
+      if(w===cw&&h===ch&&pr===cpr)return;
+      cw=w;ch=h;cpr=pr;PR=pr;
+      renderer.setPixelRatio(pr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();fit();
+      renderer.render(scene,camera);   /* hneď prekresliť – bez prázdneho snímku (blikanie na iPhone) */
     }
     if('ResizeObserver' in window)new ResizeObserver(resize).observe(host);else window.addEventListener('resize',resize);
     /* poistka: po obnovení stránky uprostred scény (obnovený scroll, strata kontextu, pozastavený rAF) sa slučka znovu naštartuje */
