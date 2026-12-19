@@ -531,6 +531,14 @@ header .lang{--n:5}
 .cur .lb{fill:var(--accent)}
 .cur.hov .lv,.cur.drg .lv{opacity:0;transform:scaleY(.08)}
 @media(prefers-reduced-motion:reduce){.cur *{transition:none!important}}
+
+/* na väčších rozlíšeniach sa logo a menu v hlavičke rozťahujú viac do strán */
+@media(min-width:1240px){header .wrap{max-width:clamp(1120px,88vw,2400px);padding-left:clamp(24px,3.2vw,72px);padding-right:clamp(24px,3.2vw,72px)}}
+
+/* obsah sa nedá označovať kurzorom, okrem polí vo formulároch */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:text}
+img,svg{-webkit-user-drag:none;user-drag:none}
 </style>
 </head>
 <body>
