@@ -539,6 +539,9 @@ header .lang{--n:5}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:text}
 img,svg{-webkit-user-drag:none;user-drag:none}
+
+/* rovnako aj pätička: logo a odkazy sa na veľkých displejoch rozťahujú do strán */
+@media(min-width:1240px){footer .wrap{max-width:clamp(1120px,88vw,2400px);padding-left:clamp(24px,3.2vw,72px);padding-right:clamp(24px,3.2vw,72px)}}
 </style>
 </head>
 <body>
